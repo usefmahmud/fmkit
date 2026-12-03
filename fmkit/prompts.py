@@ -112,6 +112,7 @@ def commit_messages(
     diff: str,
     *,
     files: Iterable[str] = (),
+    stat: str = "",
     style: str = "conventional",
     max_chars: int = MAX_INPUT_CHARS,
 ) -> list[dict[str, str]]:
@@ -119,17 +120,29 @@ def commit_messages(
     files = list(files)
     summary = _file_summary(files)
     system = (
-        "Task: write a git commit message for the staged diff.\n"
-        f"Style: {style} commits (type(scope): summary). Allowed types: "
-        "feat, fix, docs, refactor, test, chore, perf, build, ci.\n"
+        "Task: write a git commit message for the diff below.\n"
+        f"Style: {style} commits, shaped exactly '<type>(<scope>): <subject>'.\n"
+        "Allowed types: feat, fix, docs, refactor, test, chore, perf, build, ci.\n"
         "Rules:\n"
-        "- First line: imperative mood, <= 72 characters, no trailing period.\n"
-        "- Then one blank line and at most three short bullet points if really needed.\n"
-        "- Describe only changes visible in the diff; do not guess intent.\n"
-        "- Output the commit message and nothing else."
+        "- Subject: imperative mood, lowercase first word, at most 72 characters, "
+        "no trailing period.\n"
+        "- Body: optional, one blank line after the subject, at most three short "
+        "lines explaining why.\n"
+        "- Describe only changes visible in the input; never invent files or intent.\n"
+        "- If a hunk is marked as omitted, do not describe the omitted part.\n"
+        "- Output the commit message only: no code fences, quotes, or preamble."
     )
-    header = f"Changed files:\n{summary}\n\n" if summary else ""
-    user = f"{header}Staged diff:\n{_truncated(diff, max(max_chars - len(header), 512))}"
+    stat_block = truncate_smart(stat.strip(), 1_200) if stat.strip() else ""
+    header_parts = []
+    if summary:
+        header_parts.append(f"Changed files:\n{summary}")
+    if stat_block:
+        header_parts.append(f"Diff stat:\n{stat_block}")
+    header = "\n\n".join(header_parts)
+    if header:
+        header += "\n\n"
+    budget = max(max_chars - len(header), 512)
+    user = f"{header}Diff:\n{_truncated(diff, budget)}"
     return _messages(system, user)
 
 
