@@ -9,6 +9,8 @@ import pytest
 from fmkit.client import (
     FmClient,
     FmConnectionError,
+    FmContextOverflowError,
+    FmGuardrailError,
     FmResponseError,
     FmTimeoutError,
     extract_text,
@@ -38,7 +40,7 @@ def test_chat_returns_model_text(server: MockFmServer) -> None:
 
 def test_request_body_matches_openai_chat_completions(server: MockFmServer) -> None:
     client = make_client(server)
-    client.chat(MESSAGES, max_tokens=128, temperature=0.2)
+    client.chat(MESSAGES, max_completion_tokens=128, temperature=0.2)
 
     request = server.last_request
     assert request["path"] == "/v1/chat/completions"
@@ -46,7 +48,8 @@ def test_request_body_matches_openai_chat_completions(server: MockFmServer) -> N
     assert payload["model"] == "foundation"
     assert payload["messages"] == MESSAGES
     assert payload["stream"] is False
-    assert payload["max_tokens"] == 128
+    assert payload["max_completion_tokens"] == 128
+    assert "max_tokens" not in payload  # fm serve ignores the legacy field
     assert payload["temperature"] == 0.2
     assert request["headers"]["content-type"] == "application/json"
     assert "authorization" not in request["headers"]
@@ -55,6 +58,7 @@ def test_request_body_matches_openai_chat_completions(server: MockFmServer) -> N
 def test_optional_sampling_fields_are_omitted(server: MockFmServer) -> None:
     make_client(server).chat(MESSAGES)
     payload = server.last_request["payload"]
+    assert "max_completion_tokens" not in payload
     assert "max_tokens" not in payload
     assert "temperature" not in payload
     assert payload["stream"] is False
@@ -72,7 +76,7 @@ def test_model_override_per_call(server: MockFmServer) -> None:
 
 def test_retries_transient_failures_then_succeeds() -> None:
     sleeps: list[float] = []
-    with MockFmServer(failures=2) as server:
+    with MockFmServer(failures=2, failure_status=429) as server:
         client = FmClient(
             Config(base_url=server.base_url, max_retries=2),
             sleep=sleeps.append,
@@ -83,15 +87,39 @@ def test_retries_transient_failures_then_succeeds() -> None:
 
 
 def test_retries_are_capped_by_max_retries() -> None:
-    with MockFmServer(failures=5) as server:
+    with MockFmServer(failures=5, failure_status=429) as server:
         client = FmClient(
             Config(base_url=server.base_url, max_retries=1),
             sleep=lambda _seconds: None,
         )
         with pytest.raises(FmResponseError) as excinfo:
             client.chat(MESSAGES)
-        assert excinfo.value.status == 500
+        assert excinfo.value.status == 429
         assert server.request_count == 2
+
+
+def test_http_500_is_a_guardrail_error_and_is_not_retried() -> None:
+    with MockFmServer(failures=3, failure_status=500) as server:
+        client = make_client(server)
+        with pytest.raises(FmGuardrailError) as excinfo:
+            client.chat(MESSAGES)
+    assert excinfo.value.status == 500
+    assert "guardrail" in str(excinfo.value)
+    assert "not retried" in str(excinfo.value)
+    assert server.request_count == 1
+
+
+@pytest.mark.parametrize("status", [400, 500])
+def test_context_overflow_is_reported_as_such(status: int) -> None:
+    message = "The session's transcript exceeded the model's context size"
+    with MockFmServer(failures=1, failure_status=status, error_message=message) as server:
+        client = make_client(server)
+        with pytest.raises(FmContextOverflowError) as excinfo:
+            client.chat(MESSAGES)
+    assert excinfo.value.status == status
+    assert "context window" in str(excinfo.value)
+    assert "Reduce the input" in str(excinfo.value)
+    assert server.request_count == 1
 
 
 def test_client_errors_are_not_retried() -> None:

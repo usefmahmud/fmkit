@@ -17,12 +17,12 @@ something you can paste straight into your workflow.
 
 ## Status
 
-The package skeleton, HTTP client, prompt templates, tests and CI are in place. The commands are
-registered on the CLI but not implemented yet:
+The package skeleton, HTTP client, prompt templates, tests and CI are in place, and the first
+command is implemented:
 
 | Command | Purpose | State |
 |---|---|---|
-| `fmk commit` | commit message from the staged diff (+ git hook installer) | not implemented (issue #2) |
+| `fmk commit` | commit message from the staged diff (+ git hook installer) | **implemented** |
 | `fmk explain` | explain a compiler or runtime error in plain language | not implemented (issue #3) |
 | `fmk cmd` | natural language → one shell command, confirmed before running | not implemented (issue #4) |
 | `fmk name` | name suggestions for variables, functions and branches | not implemented (issue #5) |
@@ -74,8 +74,23 @@ fmk name var "number of login attempts before lockout"
 fmk doc src/fmkit/client.py --style google
 ```
 
-All commands are stubs for now: they parse their flags, then print
+All other commands are stubs for now: they parse their flags, then print
 `fmk <command>: not implemented yet — tracked as issue #N` on stderr.
+
+### `fmk commit`
+
+```bash
+fmk commit                  # staged diff; prints the message and offers to commit when interactive
+fmk commit --no-edit        # print the message only (scripts, CI)
+fmk commit --staged-only    # never fall back to unstaged changes
+fmk commit --print          # show the exact request without calling the model
+fmk commit --install-hook   # write .git/hooks/prepare-commit-msg (idempotent, keeps your own hook)
+```
+
+It reads `git diff --staged`, falls back to `git diff` when nothing is staged, reduces the diff to
+the model's budget (file list, diff stat, middle-out truncation), and validates the reply as a
+conventional commit (`type(scope): lowercase summary`). One repair attempt is made before it gives
+up with exit `7`. With stdin closed it never prompts.
 
 ## Configuration
 
@@ -87,7 +102,7 @@ Configuration comes from the environment; flags override it for a single run.
 | `FM_MODEL` | `--model` | `system` | `system` (on-device) or `pcc` (Private Cloud Compute) |
 | `FM_API_KEY` | — | unset | sent as `Authorization: Bearer …` when set |
 | `FM_TIMEOUT` | `--timeout` | `60` | per-request timeout in seconds |
-| `FM_MAX_RETRIES` | — | `2` | retries for timeouts, connection errors, 429 and 5xx |
+| `FM_MAX_RETRIES` | — | `2` | retries for timeouts, connection errors and `429` (`500` means a guardrail hit: never retried) |
 
 Example:
 

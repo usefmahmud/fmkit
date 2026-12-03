@@ -8,17 +8,35 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from fmkit import __version__
-from fmkit.client import FmClient, FmError
+from fmkit.client import FmClient, FmContextOverflowError, FmError, FmGuardrailError
 from fmkit.commands import COMMANDS
 from fmkit.config import Config, ConfigError
+from fmkit.exits import (
+    EXIT_BAD_INPUT,
+    EXIT_BAD_OUTPUT,
+    EXIT_CONTEXT_EXCEEDED,
+    EXIT_ERROR,
+    EXIT_GIT_FAILED,
+    EXIT_INTERRUPTED,
+    EXIT_NOT_IMPLEMENTED,
+    EXIT_OK,
+    EXIT_REFUSED,
+    EXIT_USAGE,
+)
 
-__all__ = ["EXIT_ERROR", "EXIT_NOT_IMPLEMENTED", "EXIT_OK", "EXIT_USAGE", "build_parser", "main"]
-
-EXIT_OK = 0
-EXIT_ERROR = 1  # the model endpoint failed or returned something unusable
-EXIT_USAGE = 2  # bad flags or bad configuration (argparse convention)
-EXIT_NOT_IMPLEMENTED = 3  # command exists but is not written yet
-EXIT_INTERRUPTED = 130  # Ctrl-C
+__all__ = [
+    "EXIT_BAD_INPUT",
+    "EXIT_BAD_OUTPUT",
+    "EXIT_CONTEXT_EXCEEDED",
+    "EXIT_ERROR",
+    "EXIT_GIT_FAILED",
+    "EXIT_NOT_IMPLEMENTED",
+    "EXIT_OK",
+    "EXIT_REFUSED",
+    "EXIT_USAGE",
+    "build_parser",
+    "main",
+]
 
 
 class LazyClient:
@@ -106,6 +124,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         detail = str(exc) or "not implemented yet"
         print(f"fmk {args.command}: {detail}", file=sys.stderr)
         return EXIT_NOT_IMPLEMENTED
+    except FmContextOverflowError as exc:
+        print(f"fmk {args.command}: context-exceeded: {exc}", file=sys.stderr)
+        return EXIT_CONTEXT_EXCEEDED
+    except FmGuardrailError as exc:
+        print(f"fmk {args.command}: refused: {exc}", file=sys.stderr)
+        return EXIT_REFUSED
     except FmError as exc:
         print(f"fmk {args.command}: {exc}", file=sys.stderr)
         return EXIT_ERROR

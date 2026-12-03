@@ -20,16 +20,20 @@ from fmkit.config import Config
 __all__ = [
     "FmClient",
     "FmConnectionError",
+    "FmContextOverflowError",
     "FmError",
+    "FmGuardrailError",
     "FmResponseError",
     "FmTimeoutError",
 ]
 
 USER_AGENT = f"fmkit/{__version__}"
 
-#: Status codes worth retrying: transient rate limits and gateway/server blips.
-#: A 400/401/404/422 means the request itself is wrong, so retrying wastes time.
-RETRY_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
+#: Status codes worth retrying: only ``429`` (rate limited). Everything else is
+#: either our bug (400/422) or a decision the server already made — and ``fm
+#: serve`` reports guardrail rejections as ``500``, so retrying a 5xx would just
+#: burn the same request again. Network/timeout errors are retried separately.
+RETRY_STATUS = frozenset({429})
 
 #: Never honour a ``Retry-After`` longer than this; fail fast instead of hanging.
 RETRY_AFTER_CAP = 5.0
@@ -56,6 +60,23 @@ class FmResponseError(FmError):
         super().__init__(message)
         self.status = status
         self.body = body
+
+
+class FmGuardrailError(FmResponseError):
+    """``fm serve`` answered ``500``: the model or a guardrail refused the request.
+
+    The on-device model reports guardrail hits as HTTP 500 rather than 400, so a
+    500 is treated as a final answer from the model, never as a transient blip.
+    """
+
+
+class FmContextOverflowError(FmResponseError):
+    """The transcript no longer fits the model's context window."""
+
+
+def _looks_like_context_overflow(detail: str) -> bool:
+    lowered = detail.lower()
+    return "context size" in lowered or "context window" in lowered or "context length" in lowered
 
 
 def _decode(raw: bytes) -> Any:
@@ -137,7 +158,7 @@ class FmClient:
         self,
         messages: Sequence[Mapping[str, str]],
         *,
-        max_tokens: int | None = None,
+        max_completion_tokens: int | None = None,
         temperature: float | None = None,
         model: str | None = None,
     ) -> str:
@@ -150,8 +171,11 @@ class FmClient:
             "messages": [dict(message) for message in messages],
             "stream": False,
         }
-        if max_tokens is not None:
-            payload["max_tokens"] = int(max_tokens)
+        if max_completion_tokens is not None:
+            # ``fm serve`` ignores ``max_tokens`` and honours
+            # ``max_completion_tokens``; sending the OpenAI legacy field would
+            # silently drop the limit.
+            payload["max_completion_tokens"] = int(max_completion_tokens)
         if temperature is not None:
             payload["temperature"] = float(temperature)
 
@@ -188,10 +212,31 @@ class FmClient:
                 continue
 
             if status >= 400:
+                detail = _error_detail(raw)
+                decoded = _decode(raw)
+                if _looks_like_context_overflow(detail):
+                    raise FmContextOverflowError(
+                        "the input is larger than the model's context window "
+                        f"(fm serve said: {detail}). Reduce the input — send a smaller diff, "
+                        "a narrower file, or split the change — and try again.",
+                        status=status,
+                        body=decoded,
+                    )
+                if status == 500:
+                    # fm serve uses 500 for guardrail hits, so this is the
+                    # model's final answer, not a transient failure: do not retry.
+                    raise FmGuardrailError(
+                        "fm serve rejected the request with HTTP 500, which is how the "
+                        "on-device model reports a guardrail hit or an unsupported "
+                        f"request (server said: {detail}). The request was not retried; "
+                        "narrow it or remove sensitive-looking content and try again.",
+                        status=status,
+                        body=decoded,
+                    )
                 error = FmResponseError(
-                    f"HTTP {status} from {url}: {_error_detail(raw)}",
+                    f"HTTP {status} from {url}: {detail}",
                     status=status,
-                    body=_decode(raw),
+                    body=decoded,
                 )
                 if status not in RETRY_STATUS or is_last:
                     raise error

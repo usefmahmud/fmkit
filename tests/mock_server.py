@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections.abc import Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -63,8 +64,10 @@ class MockFmServer:
         self,
         *,
         reply: str = "mock reply",
+        replies: Sequence[str] | None = None,
         failures: int = 0,
         failure_status: int = 500,
+        error_message: str = "injected failure",
         delay: float = 0.0,
         retry_after: str | None = None,
         raw_body: bytes | None = None,
@@ -72,8 +75,10 @@ class MockFmServer:
         model: str = "foundation",
     ) -> None:
         self.reply = reply
+        self.replies = list(replies) if replies is not None else None
         self.failures = failures
         self.failure_status = failure_status
+        self.error_message = error_message
         self.delay = delay
         self.retry_after = retry_after
         self.raw_body = raw_body
@@ -140,7 +145,7 @@ class MockFmServer:
                     server._write_json(
                         self,
                         server.failure_status,
-                        {"error": {"message": "injected failure", "type": "mock_error"}},
+                        {"error": {"message": server.error_message, "type": "mock_error"}},
                         extra_headers=headers,
                     )
                     return
@@ -149,11 +154,16 @@ class MockFmServer:
                     server._write_bytes(self, 200, server.raw_body)
                     return
 
+                reply = server.reply
+                if server.replies:
+                    index = min(len(server.requests) - 1, len(server.replies) - 1)
+                    reply = server.replies[index]
+
                 server._write_json(
                     self,
                     200,
                     completion_payload(
-                        server.reply,
+                        reply,
                         model=server.model,
                         content_is_list=server.content_is_list,
                     ),

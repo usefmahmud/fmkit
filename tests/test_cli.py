@@ -21,6 +21,9 @@ COMMAND_LINES = {
     "doc": ["doc", "example.py"],
 }
 
+#: Commands that are still stubs; ``commit`` is implemented and has its own tests.
+STUB_COMMANDS = {name: argv for name, argv in COMMAND_LINES.items() if name != "commit"}
+
 
 def test_version_flag_prints_version(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as excinfo:
@@ -53,7 +56,7 @@ def test_unknown_command_is_a_usage_error(capsys: pytest.CaptureFixture[str]) ->
     assert "invalid choice" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(("name", "argv"), list(COMMAND_LINES.items()))
+@pytest.mark.parametrize(("name", "argv"), list(STUB_COMMANDS.items()))
 def test_skeleton_commands_exit_politely(
     name: str, argv: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -73,8 +76,20 @@ def test_each_command_has_its_own_help(name: str, argv: list[str]) -> None:
 
 def test_commit_flags_are_registered() -> None:
     parser = build_parser()
-    args = parser.parse_args(["commit", "--staged-only", "--no-edit", "--install-hook"])
-    assert (args.staged_only, args.no_edit, args.install_hook) == (True, True, True)
+    args = parser.parse_args(
+        ["commit", "--staged-only", "--no-edit", "--print", "--install-hook", "--model", "pcc"]
+    )
+    assert (args.staged_only, args.no_edit, args.print) == (True, True, True)
+    assert (args.install_hook, args.model) == (True, "pcc")
+
+
+def test_commit_model_flag_does_not_clobber_the_global_one() -> None:
+    from fmkit.cli import _config
+
+    args = build_parser().parse_args(["--model", "system", "commit", "--no-edit"])
+    assert _config(args).model == "system"
+    args = build_parser().parse_args(["commit", "--model", "pcc", "--no-edit"])
+    assert _config(args).model == "pcc"
 
 
 def test_explain_defaults_to_stdin() -> None:
