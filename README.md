@@ -83,8 +83,8 @@ Configuration comes from the environment; flags override it for a single run.
 
 | Env var | Flag | Default | Meaning |
 |---|---|---|---|
-| `FM_BASE_URL` | `--base-url` | `http://127.0.0.1:8080/v1` | OpenAI-compatible base URL (`/chat/completions` is appended) |
-| `FM_MODEL` | `--model` | `foundation` | model name to request |
+| `FM_BASE_URL` | `--base-url` | `http://127.0.0.1:1976/v1` | OpenAI-compatible base URL (`/chat/completions` is appended) |
+| `FM_MODEL` | `--model` | `system` | `system` (on-device) or `pcc` (Private Cloud Compute) |
 | `FM_API_KEY` | — | unset | sent as `Authorization: Bearer …` when set |
 | `FM_TIMEOUT` | `--timeout` | `60` | per-request timeout in seconds |
 | `FM_MAX_RETRIES` | — | `2` | retries for timeouts, connection errors, 429 and 5xx |
@@ -92,8 +92,8 @@ Configuration comes from the environment; flags override it for a single run.
 Example:
 
 ```bash
-export FM_BASE_URL=http://127.0.0.1:8080/v1
-export FM_MODEL=foundation
+export FM_BASE_URL=http://127.0.0.1:1976/v1
+export FM_MODEL=system
 export FM_TIMEOUT=30
 ```
 
@@ -146,7 +146,8 @@ OpenAI-compatible server on a loopback port and records the requests it receives
 
 - Linux/Windows CI only checks the Python side; the real `fm serve` endpoint is macOS-only and
   cannot be exercised in CI.
-- The default port (`8080`) and model name (`foundation`) are placeholders until `fm serve`
+- The context window is **not a fixed 8K**: 4096 tokens on M1/M2 and 8192 on M3+ with
+  12 GB+ of RAM. Prompt and reply share the budget, so fmkit budgets against 4096.
   behaviour is documented — see issue #7.
 - The 8K window is an assumption baked into prompt budgeting; if the model exposes a different
   window, adjust `MAX_CONTEXT_TOKENS` and `MAX_INPUT_CHARS` in `fmkit/`.
@@ -155,3 +156,22 @@ OpenAI-compatible server on a loopback port and records the requests it receives
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Model limits
+
+- The context window is **not a fixed 8K**: 4096 tokens on M1/M2 and 8192 on
+  M3+ with 12 GB+ of RAM. The prompt and the reply share that budget, and
+  fmkit budgets against the 4096 floor so prompts stay valid on every Mac.
+- Accepted model names are `system` (on-device, default) and `pcc`
+  (Private Cloud Compute). Anything else is routed to `--model-provider`
+  or rejected.
+- `fm serve` listens on loopback only and does not authenticate; any
+  `FM_API_KEY` is ignored. Do not expose the port.
+
+## Before you rely on this
+
+The macOS 27 license you accept with `sudo fm license` includes a clause
+that you agree **not to programmatically access or use Apple Models through
+Apple software or services except as expressly permitted**. fmkit drives
+`fm serve` programmatically, so read that clause before relying on this
+tool or distributing it.

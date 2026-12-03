@@ -53,8 +53,8 @@ def test_blank_values_fall_back_to_defaults() -> None:
 
 
 def test_chat_completions_url() -> None:
-    assert Config(base_url="http://127.0.0.1:8080/v1").chat_completions_url == (
-        "http://127.0.0.1:8080/v1/chat/completions"
+    assert Config(base_url="http://127.0.0.1:1976/v1").chat_completions_url == (
+        "http://127.0.0.1:1976/v1/chat/completions"
     )
 
 

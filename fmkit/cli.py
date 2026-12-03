@@ -49,7 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Configuration comes from the environment:\n"
             "  FM_BASE_URL    OpenAI-compatible endpoint (default: "
-            "http://127.0.0.1:8080/v1)\n"
+            "http://127.0.0.1:1976/v1)\n"
             "  FM_MODEL       model name reported by `fm serve`\n"
             "  FM_API_KEY     bearer token, if the endpoint wants one\n"
             "  FM_TIMEOUT     request timeout in seconds (default: 60)\n"

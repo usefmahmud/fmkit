@@ -26,13 +26,16 @@ __all__ = [
 #: Characters we allow ourselves to put in a single prompt. 18K chars is roughly
 #: 4.5K tokens, which leaves room for the reply and for chat-template overhead
 #: inside the ~8K window.
-MAX_INPUT_CHARS = 18_000
+#: Hard cap on the user-supplied text a prompt template embeds. Kept well
+#: inside the smallest real window (4096 tokens on M1/M2, minus the reply
+#: reserve) so every template is valid on every Mac.
+MAX_INPUT_CHARS = 6_000
 
 TRUNCATION_TEMPLATE = "\n... [{omitted} characters omitted] ...\n"
 
 SYSTEM_PREAMBLE = (
     "You are fmk, a command line coding assistant running on a small on-device model. "
-    "Your context window is about 8K tokens, so stay focused: answer only what was asked, "
+    "Your context window is small (as little as 4K tokens), so stay focused: answer only what was asked, "
     "never invent file contents or APIs that are not in the input, and respect the exact "
     "output format requested. Plain text only, no markdown fences unless asked."
 )

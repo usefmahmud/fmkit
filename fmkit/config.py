@@ -23,17 +23,22 @@ __all__ = [
 ]
 
 #: ``fm serve`` speaks the OpenAI chat-completions dialect on loopback.
-#: TODO(#7): confirm the default port once the SPEC from research lands.
-DEFAULT_BASE_URL = "http://127.0.0.1:8080/v1"
+#: Verified default: ``http://127.0.0.1:1976/v1`` (plus ``/v1/models`` and
+#: ``/health``). Loopback-only and unauthenticated; any api_key is ignored.
+DEFAULT_BASE_URL = "http://127.0.0.1:1976/v1"
 
-#: TODO(#7): confirm the model id that ``fm serve`` reports in ``/v1/models``.
-DEFAULT_MODEL = "foundation"
+#: Model names accepted by ``fm serve``: ``system`` (on-device, the default)
+#: and ``pcc`` (Private Cloud Compute).
+DEFAULT_MODEL = "system"
 
 DEFAULT_TIMEOUT = 60.0
 DEFAULT_MAX_RETRIES = 2
 
-#: Documented size of the on-device model's context window.
-MAX_CONTEXT_TOKENS = 8192
+#: Context window of the on-device model. It is not a fixed 8K: 4096 tokens
+#: on M1/M2 (AFM 3 Core) and 8192 on M3+ with 12 GB+ of RAM (AFM 3 Core
+#: Advanced). The prompt budget is spent from the smaller window so prompts
+#: stay valid everywhere; the prompt and the reply share the budget.
+MAX_CONTEXT_TOKENS = 4096
 
 #: Rough characters-per-token used for prompt budgeting. English prose with a
 #: little code stays between 3 and 4 chars/token, so 4 is the optimistic bound
